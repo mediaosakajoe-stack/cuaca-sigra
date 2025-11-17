@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+
+  <title>SIGRA Lite — Media Pembelajaran Cuaca & Prediksi</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    :root{
+      --bg:#f7fafc;
+      --card:#ffffff;
+      --muted:#6b7280;
+      --accent:#06b6d4;
+      --radius:14px;
+    }
+
+    body{
+      margin:0;
+      font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;
+      background:var(--bg);
+      color:#0f172a;
+    }
+
+    .wrap{max-width:1100px;margin:24px auto;padding:16px}
+    header{display:flex;gap:12px;align-items:center}
+    .logo{
+      width:56px;height:56px;border-radius:12px;
+      background:var(--accent);display:flex;align-items:center;justify-content:center;
+      color:white;font-weight:700;
+    }
+
+    h1{margin:0;font-size:20px}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+
+    .grid{
+      display:grid;grid-template-columns:1fr;gap:14px;margin-top:18px;width:100%;
+    }
+    @media(min-width:960px){
+      .grid{grid-template-columns:360px 1fr;}
+    }
+
+    .card{
+      background:var(--card);padding:14px;border-radius:12px;
+      box-shadow:0 8px 24px rgba(2,6,23,0.06);
+    }
+
+    .btn{
+      background:var(--accent);color:#fff;padding:8px 12px;
+      border-radius:10px;border:0;cursor:pointer;font-size:14px;
+    }
+
+    input{
+      padding:8px;border-radius:8px;border:1px solid #e6eef2;width:100%;font-size:15px;
+    }
+
+    .muted{color:var(--muted)}
+
+    #map{height:45vh;min-height:240px;border-radius:10px;width:100%}
+    .forecast-chart{height:220px;width:100%}
+    footer{text-align:center;margin-top:18px;color:var(--muted);font-size:13px}
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+
+    <header>
+      <div class="logo">S</div>
+      <div>
+        <h1>SIGRA Lite</h1>
+        <p class="lead">Media pembelajaran cuaca + prediksi singkat</p>
+      </div>
+    </header>
+
+    <div class="grid">
+
+      <!-- LEFT -->
+      <div>
+        <div class="card">
+          <h3>Pilih Lokasi</h3>
+          <p class="small">Gunakan tombol untuk mendeteksi lokasi atau masukkan koordinat.</p>
+
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button class="btn" id="btn-locate">Lokasi Saya</button>
+            <button class="btn" id="btn-refresh">Refresh</button>
+          </div>
+
+          <div style="margin-top:12px;display:grid;gap:8px">
+            <label class="small">Latitude</label>
+            <input id="lat" placeholder="-7.558">
+            <label class="small">Longitude</label>
+            <input id="lon" placeholder="112.233">
+            <button class="btn" id="btn-load" style="margin-top:6px">Tampilkan Prediksi</button>
+          </div>
+
+          <hr style="margin:12px 0">
+
+          <h4>Belajar: Apa itu cuaca?</h4>
+          <div class="small">
+            Cuaca adalah kondisi atmosfer di waktu & tempat tertentu.
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h4>Ringkasan Prediksi</h4>
+          <div id="summary" class="small">Tekan <em>Tampilkan Prediksi</em>.</div>
+        </div>
+      </div>
+
+      <!-- RIGHT -->
+      <div>
+        <div class="card">
+          <h3>Peta & Posisi</h3>
+          <div id="map"></div>
+          <div style="margin-top:8px;display:flex;gap:8px">
+            <span class="muted small">Koordinat:</span>
+            <span id="coords" class="small">- , -</span>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3>Grafik Prediksi</h3>
+          <canvas id="chart" class="forecast-chart"></canvas>
+          <p class="small muted">Sumber data: Open-Meteo</p>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3>Detail Harian</h3>
+          <div id="daily" class="small">Belum ada data.</div>
+        </div>
+      </div>
+    </div>
+
+    <footer>SIGRA Lite — Bebas akses semua platform</footer>
+
+  </div>
+
+  <!-- Leaflet -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <script>
+    function el(id){return document.getElementById(id)}
+    function setText(id,x){el(id).innerText=x}
+
+    const map = L.map("map",{center:[-7.558,112.233],zoom:6});
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(map);
+    let userMarker=null;
+
+    function setUserMarker(lat,lon){
+      if(userMarker) map.removeLayer(userMarker);
+      userMarker=L.marker([lat,lon]).addTo(map);
+      map.setView([lat,lon],7);
+      setText("coords",lat.toFixed(4)+" , "+lon.toFixed(4));
+    }
+
+    // Chart
+    const ctx=document.getElementById("chart").getContext("2d");
+    let myChart=new Chart(ctx,{
+      type:"line",
+      data:{labels:[],datasets:[{label:"Suhu (°C)",data:[],tension:.3,fill:true}]},
+      options:{responsive:true,maintainAspectRatio:false}
+    });
+
+    async function fetchForecast(lat,lon){
+      const url=https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FJakarta;
+      const r=await fetch(url);
+      return r.json();
+    }
+
+    async function loadAndRender(lat,lon){
+      setText("summary","Mengambil data...");
+      const data=await fetchForecast(lat,lon);
+
+      myChart.data.labels=data.hourly.time.slice(0,72);
+      myChart.data.datasets[0].data=data.hourly.temperature_2m.slice(0,72);
+      myChart.update();
+
+      setText("summary","Besok suhu maks: "+data.daily.temperature_2m_max[0]+"°C");
+      el("daily").innerHTML=
+        `<b>${data.daily.time[0]}</b>: Max ${data.daily.temperature_2m_max[0]}°C<br>
+         <b>${data.daily.time[1]}</b>: Max ${data.daily.temperature_2m_max[1]}°C<br>`;
+    }
+
+    // Events
+    el("btn-locate").onclick=()=>{
+      if(!navigator.geolocation){
+        alert("Geolocation tidak didukung");return;
+      }
+      navigator.geolocation.getCurrentPosition(p=>{
+        const lat=p.coords.latitude,lon=p.coords.longitude;
+        el("lat").value=lat;el("lon").value=lon;
+        setUserMarker(lat,lon);
+        loadAndRender(lat,lon);
+      },()=>alert("Lokasi ditolak"));
+    };
+
+    el("btn-load").onclick=()=>{
+      const lat=parseFloat(el("lat").value),lon=parseFloat(el("lon").value);
+      setUserMarker(lat,lon);
+      loadAndRender(lat,lon);
+    };
+
+    el("btn-refresh").onclick=()=>{
+      const lat=parseFloat(el("lat").value),lon=parseFloat(el("lon").value);
+      loadAndRender(lat,lon);
+    };
+
+    setUserMarker(-7.558,112.233);
+  </script>
+</body>
+</html>
